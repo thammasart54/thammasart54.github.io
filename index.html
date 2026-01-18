@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Hogwarts Magic Letter</title>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700&family=Dancing+Script:wght@700&family=Pinyon+Script&display=swap" rel="stylesheet">
+    
+    <style>
+        :root {
+            --bg-dark: #050510;
+            --gold: #FFD700;
+            --gold-dim: #B8860B;
+            --red: #740001;
+            --parchment: #F0E68C;
+            --parchment-shadow: #D4C46A;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            background: radial-gradient(circle at center, #1a1030 0%, #050510 100%);
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: 'Cinzel', serif;
+            perspective: 1200px; /* จำเป็นสำหรับ 3D */
+            touch-action: none; /* ป้องกันการเลื่อนหน้าจอในมือถือ */
+        }
+
+        /* Canvas สำหรับเอฟเฟกต์ (แยกเลเยอร์) */
+        #bg-canvas, #spell-canvas, #fx-canvas {
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+        }
+        #bg-canvas { z-index: 0; }   /* ดาว, พลุหลัง */
+        #spell-canvas { z-index: 50; } /* ละอองเวทมนตร์ */
+        #fx-canvas { z-index: 100; }   /* เศษครั่งแตก, พลุหน้า */
+
+        /* คำสั่งหน้าจอ */
+        .instruction {
+            position: absolute;
+            top: 15%;
+            color: rgba(255, 215, 0, 0.7);
+            font-size: 1rem;
+            text-align: center;
+            text-shadow: 0 0 10px var(--gold);
+            animation: pulse 2s infinite;
+            pointer-events: none;
+            z-index: 60;
+            width: 100%;
+        }
+
+        @keyframes pulse { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
+
+        /* ================= ตัวซองจดหมาย (3D) ================= */
+        .envelope-wrapper {
+            position: relative;
+            width: 300px;
+            height: 200px;
+            transform-style: preserve-3d;
+            animation: float 4s ease-in-out infinite;
+            z-index: 10;
+        }
+
+        @keyframes float {
+            0%, 100% { transform: translateY(0) rotateX(5deg); }
+            50% { transform: translateY(-15px) rotateX(-5deg); }
+        }
+
+        .envelope-wrapper.shake {
+            animation: shake 0.1s linear infinite;
+        }
+
+        @keyframes shake {
+            0% { transform: translate(1px, 1px) rotate(0deg); }
+            25% { transform: translate(-1px, -2px) rotate(-1deg); }
+            50% { transform: translate(-3px, 0px) rotate(1deg); }
+            75% { transform: translate(3px, 2px) rotate(0deg); }
+            100% { transform: translate(1px, -1px) rotate(-1deg); }
+        }
+
+        /* ตัวซอง */
+        .envelope {
+            position: absolute;
+            width: 100%; height: 100%;
+            background: #d4c46a;
+            border-radius: 5px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+
+        /* ฝาปิดซอง (Flaps) */
+        .flap {
+            position: absolute;
+            width: 100%; height: 100%;
+            border-style: solid;
+            pointer-events: none;
+        }
+
+        .flap.left {
+            border-width: 100px 0 100px 150px;
+            border-color: transparent transparent transparent #e6d478;
+            top: 0; left: 0; z-index: 3;
+        }
+
+        .flap.right {
+            border-width: 100px 150px 100px 0;
+            border-color: transparent #e6d478 transparent transparent;
+            top: 0; right: 0; z-index: 3;
+        }
+
+        .flap.bottom {
+            border-width: 0 150px 100px 150px;
+            border-color: transparent transparent #eedc82 transparent;
+            bottom: 0; left: 0; z-index: 2; /* สำคัญ: ต้องอยู่หลังกระดาษตอนเปิด */
+        }
+
+        .flap.top {
+            border-width: 110px 150px 0 150px;
+            border-color: #d4c46a transparent transparent transparent;
+            top: 0; left: 0; z-index: 4;
+            transform-origin: top;
+            transition: transform 0.6s 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .envelope-wrapper.open .flap.top {
+            transform: rotateX(180deg);
+            z-index: 1; /* พับไปข้างหลัง */
+        }
+
+        /* ================= กระดาษจดหมาย (The Letter) ================= */
+        /* หัวใจสำคัญของการแก้ปัญหาซองบัง */
+        .letter {
+            position: absolute;
+            width: 90%;
+            height: 90%;
+            top: 5%;
+            left: 5%;
+            background: #fffef0;
+            border-radius: 3px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+            text-align: center;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            
+            /* เริ่มต้น: ซ่อนอยู่ในซอง */
+            z-index: 1; 
+            transform: translateY(0);
+            transition: transform 0.8s cubic-bezier(0.175, 0.885, 0.32, 1.275), z-index 0s 0.4s;
+            
+            /* ลายน้ำกระดาษ */
+            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.05'/%3E%3C/svg%3E");
+        }
+
+        /* สถานะเปิด: เด้งขึ้นมา และ ขยับ Z-Index มาหน้าสุด */
+        .envelope-wrapper.open .letter {
+            /* ดึงขึ้นสูง (-150px) และ ดึงมาข้างหน้า (translateZ) */
+            transform: translateY(-150px) translateZ(10px);
+            z-index: 10; /* อยู่หน้าสุด */
+            transition-delay: 0.4s; /* รอให้ฝาเปิดก่อนค่อยเด้ง */
+        }
+
+        .letter-border {
+            border: 2px solid var(--gold-dim);
+            width: 100%; height: 100%;
+            position: absolute; top: 0; left: 0;
+            pointer-events: none;
+        }
+
+        .letter h2 {
+            font-family: 'Pinyon Script', cursive;
+            color: var(--gold-dim);
+            font-size: 1.2rem;
+            margin-bottom: 15px;
+            opacity: 0;
+            transform: translateY(10px);
+            transition: 0.5s 1s;
+        }
+
+        .letter .message {
+            font-family: 'Dancing Script', cursive;
+            font-size: 2.2rem;
+            color: #333;
+            opacity: 0;
+            transform: scale(0.8);
+            transition: 0.5s 1.2s;
+        }
+
+        .letter .heart {
+            color: #d62828;
+            display: inline-block;
+            animation: beat 1s infinite;
+        }
+
+        @keyframes beat { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.3); } }
+
+        .envelope-wrapper.open .letter h2,
+        .envelope-wrapper.open .letter .message {
+            opacity: 1;
+            transform: translateY(0) scale(1);
+        }
+
+        /* ================= ตราประทับ (Seal) - ปุ่มกด ================= */
+        .seal {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            width: 60px; height: 60px;
+            background: radial-gradient(circle at 30% 30%, #ff4d4d, #990000);
+            border-radius: 50%;
+            z-index: 5;
+            cursor: pointer;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+            display: flex; justify-content: center; align-items: center;
+            font-family: 'Cinzel', serif;
+            font-weight: bold;
+            font-size: 1.5rem;
+            color: #600000;
+            text-shadow: 0 1px 1px rgba(255,255,255,0.2);
+            border: 2px solid rgba(0,0,0,0.1);
+            transition: transform 0.2s;
+        }
+
+        .seal:active { transform: translate(-50%, -50%) scale(0.95); }
+        .seal.glow { animation: sealPulse 0.3s infinite alternate; box-shadow: 0 0 20px #ff4d4d, 0 0 40px var(--gold); }
+
+        @keyframes sealPulse { from { box-shadow: 0 0 10px #ff4d4d; } to { box-shadow: 0 0 25px #ff4d4d, 0 0 10px var(--gold); } }
+
+        .envelope-wrapper.open .seal {
+            opacity: 0;
+            pointer-events: none;
+            transform: translate(-50%, -50%) scale(1.5);
+            transition: opacity 0.2s, transform 0.2s;
+        }
+
+        /* Progress Ring */
+        .progress-ring {
+            position: absolute; top: 50%; left: 50%;
+            transform: translate(-50%, -50%) rotate(-90deg);
+            width: 80px; height: 80px;
+            pointer-events: none;
+            z-index: 6;
+        }
+        .progress-circle {
+            fill: none; stroke: var(--gold); stroke-width: 4;
+            stroke-dasharray: 220; stroke-dashoffset: 220;
+            transition: stroke-dashoffset 0.1s linear;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="bg-canvas"></canvas>
+    <canvas id="spell-canvas"></canvas>
+    <canvas id="fx-canvas"></canvas>
+
+    <div class="instruction">Hold to Cast Spell</div>
+
+    <div class="envelope-wrapper" id="envelope">
+        <div class="envelope">
+            <div class="letter">
+                <div class="letter-border"></div>
+                <h2>Hogwarts Express</h2>
+                <div class="message">ดรีม <span class="heart">♥</span> เดียร์</div>
+            </div>
+
+            <div class="flap left"></div>
+            <div class="flap right"></div>
+            <div class="flap bottom"></div> <div class="flap top"></div>    <div class="seal" id="seal">H</div>
+            
+            <svg class="progress-ring">
+                <circle class="progress-circle" cx="40" cy="40" r="35"></circle>
+            </svg>
+        </div>
+    </div>
+
+    <script>
+        // ===========================================
+        //  The Master Script: Particles, Logic & Physics
+        // ===========================================
+        
+        const canvasBG = document.getElementById('bg-canvas');
+        const canvasSpell = document.getElementById('spell-canvas');
+        const canvasFX = document.getElementById('fx-canvas');
+        const ctxBG = canvasBG.getContext('2d');
+        const ctxSpell = canvasSpell.getContext('2d');
+        const ctxFX = canvasFX.getContext('2d');
+
+        let width, height;
+
+        // Resize function
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            [canvasBG, canvasSpell, canvasFX].forEach(c => {
+                c.width = width;
+                c.height = height;
+            });
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // --- Utility ---
+        const random = (min, max) => Math.random() * (max - min) + min;
+        
+        // ================= 1. Background System (Snitches & Stars) =================
+        const snitches = [];
+        const stars = [];
+
+        class Star {
+            constructor() {
+                this.x = random(0, width);
+                this.y = random(0, height);
+                this.size = random(0.5, 2);
+                this.blinkSpeed = random(0.01, 0.05);
+                this.alpha = random(0, 1);
+            }
+            update() {
+                this.alpha += this.blinkSpeed;
+                if(this.alpha > 1 || this.alpha < 0) this.blinkSpeed *= -1;
+            }
+            draw() {
+                ctxBG.fillStyle = `rgba(255, 255, 255, ${Math.abs(this.alpha)})`;
+                ctxBG.beginPath();
+                ctxBG.arc(this.x, this.y, this.size, 0, Math.PI*2);
+                ctxBG.fill();
+            }
+        }
+
+        class Snitch {
+            constructor() {
+                this.reset();
+            }
+            reset() {
+                this.x = random(0, width);
+                this.y = random(0, height);
+                this.vx = random(-5, 5);
+                this.vy = random(-5, 5);
+                this.angle = 0;
+            }
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                
+                // Bounce edges
+                if(this.x < 0 || this.x > width) this.vx *= -1;
+                if(this.y < 0 || this.y > height) this.vy *= -1;
+
+                // Erratic movement
+                this.vx += random(-0.5, 0.5);
+                this.vy += random(-0.5, 0.5);
+                
+                // Limit speed
+                const speed = Math.sqrt(this.vx**2 + this.vy**2);
+                if(speed > 8) { this.vx *= 0.8; this.vy *= 0.8; }
+
+                this.angle += 0.5; // Flapping speed
+            }
+            draw() {
+                // Gold Body
+                ctxBG.fillStyle = '#FFD700';
+                ctxBG.shadowBlur = 10;
+                ctxBG.shadowColor = '#FFD700';
+                ctxBG.beginPath();
+                ctxBG.arc(this.x, this.y, 4, 0, Math.PI*2);
+                ctxBG.fill();
+                ctxBG.shadowBlur = 0;
+
+                // Wings
+                const wingSize = 10;
+                const flap = Math.sin(this.angle) * 5;
+                ctxBG.fillStyle = 'rgba(255, 255, 255, 0.7)';
+                
+                // Left Wing
+                ctxBG.beginPath();
+                ctxBG.ellipse(this.x - 6, this.y - flap, 8, 3, Math.PI/-4, 0, Math.PI*2);
+                ctxBG.fill();
+                // Right Wing
+                ctxBG.beginPath();
+                ctxBG.ellipse(this.x + 6, this.y - flap, 8, 3, Math.PI/4, 0, Math.PI*2);
+                ctxBG.fill();
+            }
+        }
+
+        // Init BG Objects
+        for(let i=0; i<100; i++) stars.push(new Star());
+        for(let i=0; i<5; i++) snitches.push(new Snitch());
+
+
+        // ================= 2. Spell System (Particles) =================
+        const spellParticles = [];
+        const mouse = { x: width/2, y: height/2 };
+
+        class SpellParticle {
+            constructor(tx, ty) {
+                this.x = mouse.x;
+                this.y = mouse.y;
+                this.tx = tx; // Target X
+                this.ty = ty; // Target Y
+                this.vx = random(-2, 2);
+                this.vy = random(-2, 2);
+                this.life = 1;
+                this.color = Math.random() > 0.5 ? '#4FD1C5' : '#FFFFFF'; // Magic Blue/White
+            }
+            update() {
+                // Move towards target (The Seal)
+                const dx = this.tx - this.x;
+                const dy = this.ty - this.y;
+                this.x += dx * 0.08;
+                this.y += dy * 0.08;
+                
+                // Jitter
+                this.x += random(-2, 2);
+                this.y += random(-2, 2);
+
+                this.life -= 0.02;
+            }
+            draw() {
+                ctxSpell.globalAlpha = this.life;
+                ctxSpell.fillStyle = this.color;
+                ctxSpell.shadowBlur = 5;
+                ctxSpell.shadowColor = this.color;
+                ctxSpell.beginPath();
+                ctxSpell.arc(this.x, this.y, random(1, 3), 0, Math.PI*2);
+                ctxSpell.fill();
+                ctxSpell.globalAlpha = 1;
+                ctxSpell.shadowBlur = 0;
+            }
+        }
+
+        // ================= 3. FX System (Fireworks & Shards) =================
+        const fireworks = [];
+        const shards = [];
+
+        class Firework {
+            constructor(targetY) {
+                this.x = random(0, width);
+                this.y = height;
+                this.tx = this.x + random(-100, 100);
+                this.ty = targetY || random(0, height/2);
+                this.color = ['#FF0000', '#00FF00', '#0000FF', '#FFFF00'][Math.floor(random(0,4))];
+                this.particles = [];
+                this.exploded = false;
+                // Launch physics
+                this.vx = (this.tx - this.x) * 0.02;
+                this.vy = (this.ty - this.y) * 0.02;
+            }
+            update() {
+                if(!this.exploded) {
+                    this.x += this.vx;
+                    this.y += this.vy;
+                    if(this.y <= this.ty) this.explode();
+                } else {
+                    this.particles.forEach((p, i) => {
+                        p.x += p.vx;
+                        p.y += p.vy;
+                        p.vy += 0.05; // Gravity
+                        p.life -= 0.015;
+                        if(p.life <= 0) this.particles.splice(i, 1);
+                    });
+                }
+            }
+            explode() {
+                this.exploded = true;
+                for(let i=0; i<30; i++) {
+                    const angle = random(0, Math.PI*2);
+                    const speed = random(1, 5);
+                    this.particles.push({
+                        x: this.x, y: this.y,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed,
+                        life: 1,
+                        color: this.color
+                    });
+                }
+            }
+            draw() {
+                if(!this.exploded) {
+                    // Rocket trail
+                    ctxFX.strokeStyle = this.color;
+                    ctxFX.lineWidth = 2;
+                    ctxFX.beginPath();
+                    ctxFX.moveTo(this.x, this.y);
+                    ctxFX.lineTo(this.x - this.vx*3, this.y - this.vy*3);
+                    ctxFX.stroke();
+                } else {
+                    // Explosion
+                    this.particles.forEach(p => {
+                        ctxFX.globalAlpha = p.life;
+                        ctxFX.fillStyle = p.color;
+                        ctxFX.beginPath();
+                        ctxFX.arc(p.x, p.y, 2, 0, Math.PI*2);
+                        ctxFX.fill();
+                    });
+                    ctxFX.globalAlpha = 1;
+                }
+            }
+        }
+
+        class Shard {
+            constructor(x, y) {
+                this.x = x; this.y = y;
+                this.vx = random(-5, 5);
+                this.vy = random(-5, 5);
+                this.rot = random(0, 360);
+                this.life = 1;
+                this.color = '#990000';
+            }
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.vy += 0.5; // Gravity
+                this.rot += 10;
+                this.life -= 0.02;
+            }
+            draw() {
+                ctxFX.globalAlpha = this.life;
+                ctxFX.fillStyle = this.color;
+                ctxFX.save();
+                ctxFX.translate(this.x, this.y);
+                ctxFX.rotate(this.rot * Math.PI/180);
+                ctxFX.fillRect(-3, -3, 6, 6);
+                ctxFX.restore();
+                ctxFX.globalAlpha = 1;
+            }
+        }
+
+        // ================= Logic Control =================
+        const seal = document.getElementById('seal');
+        const envelope = document.getElementById('envelope');
+        const progressCircle = document.querySelector('.progress-circle');
+        const instruction = document.querySelector('.instruction');
+        
+        let holding = false;
+        let progress = 0;
+        let opened = false;
+        let sealRect = seal.getBoundingClientRect();
+
+        // Update seal position for particles target
+        function updateSealPos() {
+            const rect = seal.getBoundingClientRect();
+            sealRect = { x: rect.left + rect.width/2, y: rect.top + rect.height/2 };
+        }
+        window.addEventListener('resize', updateSealPos);
+        // Loop to keep updating position as envelope floats
+        setInterval(updateSealPos, 100);
+
+        // Input Handlers
+        function startHold(e) {
+            if(opened) return;
+            e.preventDefault(); // Prevent touch menu
+            holding = true;
+            seal.classList.add('glow');
+            envelope.classList.add('shake');
+            instruction.style.opacity = 0;
+            
+            // Get touch/mouse pos
+            if(e.touches) {
+                mouse.x = e.touches[0].clientX;
+                mouse.y = e.touches[0].clientY;
+            } else {
+                mouse.x = e.clientX;
+                mouse.y = e.clientY;
+            }
+        }
+
+        function endHold() {
+            if(opened) return;
+            holding = false;
+            progress = 0;
+            seal.classList.remove('glow');
+            envelope.classList.remove('shake');
+            progressCircle.style.strokeDashoffset = 220;
+            instruction.style.opacity = 1;
+        }
+
+        function moveHold(e) {
+            if(!holding) return;
+            e.preventDefault();
+            if(e.touches) {
+                mouse.x = e.touches[0].clientX;
+                mouse.y = e.touches[0].clientY;
+            } else {
+                mouse.x = e.clientX;
+                mouse.y = e.clientY;
+            }
+        }
+
+        seal.addEventListener('mousedown', startHold);
+        seal.addEventListener('touchstart', startHold);
+        window.addEventListener('mouseup', endHold);
+        window.addEventListener('touchend', endHold);
+        window.addEventListener('mousemove', moveHold);
+        window.addEventListener('touchmove', moveHold, {passive: false});
+
+        function triggerOpen() {
+            opened = true;
+            holding = false;
+            seal.classList.remove('glow');
+            envelope.classList.remove('shake');
+            envelope.classList.add('open');
+            
+            // Break seal FX
+            for(let i=0; i<20; i++) shards.push(new Shard(sealRect.x, sealRect.y));
+            
+            // Celebration Fireworks
+            let count = 0;
+            const celebrate = setInterval(() => {
+                fireworks.push(new Firework(height * 0.3));
+                count++;
+                if(count > 8) clearInterval(celebrate);
+            }, 300);
+        }
+
+        // ================= Main Loop =================
+        function animate() {
+            // Clear Canvases
+            ctxBG.clearRect(0, 0, width, height);
+            ctxSpell.clearRect(0, 0, width, height);
+            ctxFX.clearRect(0, 0, width, height);
+
+            // 1. BG Updates
+            stars.forEach(s => { s.update(); s.draw(); });
+            snitches.forEach(s => { s.update(); s.draw(); });
+
+            // Random BG Fireworks
+            if(Math.random() < 0.02) fireworks.push(new Firework());
+
+            // 2. Spell Logic
+            if(holding && !opened) {
+                progress += 2;
+                const offset = 220 - (progress/100 * 220);
+                progressCircle.style.strokeDashoffset = offset;
+                
+                // Spawn particles
+                for(let i=0; i<5; i++) {
+                    spellParticles.push(new SpellParticle(sealRect.x, sealRect.y));
+                }
+
+                if(progress >= 100) triggerOpen();
+            }
+
+            // Update Spell Particles
+            for(let i=spellParticles.length-1; i>=0; i--) {
+                const p = spellParticles[i];
+                p.update();
+                p.draw();
+                if(p.life <= 0) spellParticles.splice(i, 1);
+            }
+
+            // 3. FX Updates (Fireworks & Shards)
+            for(let i=fireworks.length-1; i>=0; i--) {
+                const fw = fireworks[i];
+                fw.update();
+                fw.draw();
+                if(fw.exploded && fw.particles.length === 0) fireworks.splice(i, 1);
+            }
+
+            for(let i=shards.length-1; i>=0; i--) {
+                const s = shards[i];
+                s.update();
+                s.draw();
+                if(s.life <= 0) shards.splice(i, 1);
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        animate();
+
+    </script>
+</body>
+</html>
